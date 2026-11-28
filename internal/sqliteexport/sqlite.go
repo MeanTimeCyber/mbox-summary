@@ -188,6 +188,7 @@ CREATE TABLE IF NOT EXISTS email_recipients (
  recipient_type TEXT NOT NULL,
  address_normalized TEXT NOT NULL,
  display_name TEXT,
+ address_class TEXT,
  PRIMARY KEY(email_id, recipient_type, address_normalized)
 );
 CREATE INDEX IF NOT EXISTS idx_recipients_address ON email_recipients(address_normalized);
@@ -279,6 +280,9 @@ CREATE TABLE IF NOT EXISTS attachment_type_rankings (
 	if err := store.ensureAttachmentPayloadColumn(); err != nil {
 		return err
 	}
+	if err := store.ensureRecipientAddressClassColumn(); err != nil {
+		return err
+	}
 	var version string
 	if err := store.db.QueryRow("SELECT value FROM metadata WHERE key='schema_version'").Scan(&version); err != nil {
 		return err
@@ -358,6 +362,39 @@ func (store *Store) ensureAttachmentPayloadColumn() error {
 	return err
 }
 
+// ensureRecipientAddressClassColumn migrates recipient classification metadata.
+func (store *Store) ensureRecipientAddressClassColumn() error {
+	rows, err := store.db.Query("PRAGMA table_info(email_recipients)")
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, columnType string
+		var notNull, primaryKey int
+		var defaultValue interface{}
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "address_class" {
+			found = true
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if found {
+		return nil
+	}
+	_, err = store.db.Exec("ALTER TABLE email_recipients ADD COLUMN address_class TEXT")
+	return err
+}
+
 // prepareStatements prepares the high-frequency email write statements once.
 func (store *Store) prepareStatements() error {
 	var err error
@@ -382,9 +419,10 @@ ON CONFLICT(email_id) DO UPDATE SET
 		return err
 	}
 	store.recipientStmt, err = store.db.Prepare(`
-INSERT INTO email_recipients(email_id,recipient_type,address_normalized,display_name)
-VALUES(?,?,?,?)
-ON CONFLICT(email_id,recipient_type,address_normalized) DO UPDATE SET display_name=excluded.display_name`)
+INSERT INTO email_recipients(email_id,recipient_type,address_normalized,display_name,address_class)
+VALUES(?,?,?,?,?)
+ON CONFLICT(email_id,recipient_type,address_normalized) DO UPDATE SET
+ display_name=excluded.display_name, address_class=excluded.address_class`)
 	if err != nil {
 		return err
 	}
@@ -594,7 +632,8 @@ func normalizeThreadKey(message mbox.Message) (key, normalizedSubject string) {
 
 // UpsertEmail inserts or updates one deduplicated email, recipients, thread link, and attachments.
 func (store *Store) UpsertEmail(source mbox.SourceFile, message mbox.Message,
-	ownerAddresses map[string]bool, exported []ExportedAttachment) error {
+	ownerAddresses map[string]bool, classifier *mbox.AddressClassifier,
+	exported []ExportedAttachment) error {
 	emailKey, messageIDKey := mbox.KeyForMessage(message)
 	_ = messageIDKey
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -640,16 +679,23 @@ func (store *Store) UpsertEmail(source mbox.SourceFile, message mbox.Message,
 		return err
 	}
 	for _, recipient := range recipients {
-		recipientType := "to"
+		recipientTypes := make([]string, 0, 3)
 		if containsAddress(message.Cc, recipient.Address) {
-			recipientType = "cc"
+			recipientTypes = append(recipientTypes, "cc")
 		}
 		if containsAddress(message.Bcc, recipient.Address) {
-			recipientType = "bcc"
+			recipientTypes = append(recipientTypes, "bcc")
 		}
-		if _, err := store.tx.Stmt(store.recipientStmt).Exec(
-			emailKey, recipientType, recipient.Address, recipient.Name); err != nil {
-			return err
+		if len(recipientTypes) == 0 ||
+			containsAddress(message.To, recipient.Address) {
+			recipientTypes = append(recipientTypes, "to")
+		}
+		for _, recipientType := range recipientTypes {
+			if _, err := store.tx.Stmt(store.recipientStmt).Exec(
+				emailKey, recipientType, recipient.Address, recipient.Name,
+				string(classifier.Classify(recipient.Address))); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := store.tx.Stmt(store.threadStmt).Exec(

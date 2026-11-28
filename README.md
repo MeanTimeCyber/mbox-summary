@@ -59,6 +59,10 @@ Available flags:
 | `--attachments-dir` | Disabled | Export unique attachment payloads into this folder |
 | `--sqlite` | Disabled | Append metadata-only email records to a SQLite database |
 | `--sqlite-batch` | `5000` | Email writes per SQLite transaction (100–100000) |
+| `--personal-domain` | None | Weak public/provider personal-domain override; repeatable |
+| `--work-address` | None | Exact work email address override; repeatable |
+| `--work-domain` | None | Exact work/company domain override; repeatable |
+| `--exclude-personal-domain` | None | Domain that must never be classified personal; repeatable |
 
 ## Attachments
 
@@ -248,6 +252,29 @@ make run INPUT=mailbox.mbox OUTPUT=summary.html IDENTITY=owner@example.com
 The tool first looks for sent-folder evidence such as Gmail labels or sent-folder headers. It then falls back to `From` address frequency. A top result is only accepted when folder evidence or frequency is clearly dominant. Ambiguous exports require an explicit identity.
 
 Common consumer-provider domains are maintained in the implementation as weak hints; exact inferred addresses remain the classification key. The inexact nature of provider-only matching means that a shared domain is never sufficient to identify the mailbox owner.
+
+Address classes are:
+
+- `Personal`: exact owner address or explicit personal-domain override.
+- `Work`: exact work address or exact work-domain override.
+- `PublicProvider`: a known consumer email provider such as Gmail or Outlook.
+- `Organization`: another external company or organization domain.
+- `MailingList`: a message addressed through list headers.
+- `Unknown`: no usable address or domain.
+
+Example:
+
+```bash
+./mbox-summary \
+  --input mailbox.mbox \
+  --identity owner@amazon.co.uk \
+  --exclude-personal-domain amazon.co.uk \
+  --work-domain work.example \
+  --output summary.html \
+  --sqlite summary.db
+```
+
+This explicitly identifies `owner@amazon.co.uk` as personal, but does not infer any other `amazon.co.uk` address as personal. The `work.example` domain is classified as Work, and public providers such as Gmail remain PublicProvider unless listed as exact personal addresses.
 
 ## Report behavior
 

@@ -88,6 +88,44 @@ func TestInferIdentityRejectsAmbiguousFrequency(t *testing.T) {
 	}
 }
 
+// TestAddressClassifierDistinguishesPersonalWorkAndProvider verifies exact-domain classification.
+func TestAddressClassifierDistinguishesPersonalWorkAndProvider(t *testing.T) {
+	classifier := mbox.NewAddressClassifier(
+		[]string{"owner@gmail.com", "owner@amazon.co.uk"},
+		[]string{"colleague@work.example"},
+		[]string{"work.example"},
+		[]string{"amazon.co.uk"},
+	)
+	tests := []struct {
+		address string
+		want    mbox.AddressClass
+	}{
+		{"owner@gmail.com", mbox.AddressPersonal},
+		{"owner@amazon.co.uk", mbox.AddressPersonal},
+		{"colleague@work.example", mbox.AddressWork},
+		{"friend@gmail.com", mbox.AddressPublicProvider},
+		{"seller@amazon.co.uk", mbox.AddressOrganization},
+	}
+	for _, test := range tests {
+		if got := classifier.Classify(test.address); got != test.want {
+			t.Errorf("Classify(%q) = %q, want %q", test.address, got, test.want)
+		}
+	}
+}
+
+// TestAddressClassifierDoesNotInferAmazonAsPersonal verifies public domains require exact evidence.
+func TestAddressClassifierDoesNotInferAmazonAsPersonal(t *testing.T) {
+	classifier := mbox.NewAddressClassifier(
+		[]string{"owner@example.net"},
+		nil,
+		nil,
+		[]string{"amazon.co.uk"},
+	)
+	if got := classifier.Classify("owner@amazon.co.uk"); got != mbox.AddressOrganization {
+		t.Errorf("Classify(owner@amazon.co.uk) = %q, want Organization", got)
+	}
+}
+
 // TestParseWithOptionsCancel verifies context cancellation stops streaming parsing.
 func TestParseWithOptionsCancel(t *testing.T) {
 	input := "From sender@example.net Mon Nov 24 10:00:00 2025\n" +

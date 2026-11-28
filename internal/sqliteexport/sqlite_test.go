@@ -51,7 +51,8 @@ func TestSQLiteAppendRun(t *testing.T) {
 		Folder:      mbox.FolderSent,
 		Attachments: []mbox.Attachment{{Name: "report.pdf", Size: 5}},
 	}
-	if err := store.UpsertEmail(source, message, map[string]bool{"owner@example.com": true}, nil); err != nil {
+	classifier := mbox.NewAddressClassifier([]string{"owner@example.com"}, nil, nil, nil)
+	if err := store.UpsertEmail(source, message, map[string]bool{"owner@example.com": true}, classifier, nil); err != nil {
 		t.Fatalf("UpsertEmail() error = %v", err)
 	}
 	if err := store.StoreSummary(model.Summary{

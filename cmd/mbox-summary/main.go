@@ -155,6 +155,14 @@ func run(args []string) error {
 	fs.Var(&identities, "identity", "personal email address (repeatable)")
 	var folders folderFlags
 	fs.Var(&folders, "folder", "folder mapping in Folder=path form (repeatable)")
+	var personalDomains identityFlags
+	var workAddresses identityFlags
+	var workDomains identityFlags
+	var excludedDomains identityFlags
+	fs.Var(&personalDomains, "personal-domain", "personal provider/domain override (repeatable)")
+	fs.Var(&workAddresses, "work-address", "work email address override (repeatable)")
+	fs.Var(&workDomains, "work-domain", "work/company domain override (repeatable)")
+	fs.Var(&excludedDomains, "exclude-personal-domain", "domain that must never be classified personal (repeatable)")
 
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -312,6 +320,12 @@ func run(args []string) error {
 			ownerSet[owner] = true
 		}
 	}
+	addressClassifier := mbox.NewAddressClassifier(
+		append([]string(ownerIdentities), personalDomains...),
+		workAddresses,
+		workDomains,
+		excludedDomains,
+	)
 
 	var sqliteStore *sqliteexport.Store
 	sqliteCompleted := false
@@ -409,7 +423,7 @@ func run(args []string) error {
 					}
 				}
 				if sqliteStore != nil {
-					if err := sqliteStore.UpsertEmail(source, message, ownerSet, exported); err != nil {
+					if err := sqliteStore.UpsertEmail(source, message, ownerSet, addressClassifier, exported); err != nil {
 						dedupeErr = err
 					}
 				}

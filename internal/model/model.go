@@ -12,11 +12,12 @@ type PeriodStats struct {
 
 // RankEntry describes one sender or recipient address.
 type RankEntry struct {
-	Address     string
-	Name        string
-	Count       int
-	Percentage  float64
-	MailingList bool
+	Address      string
+	Name         string
+	Count        int
+	Percentage   float64
+	MailingList  bool
+	AddressClass string
 }
 
 // ParseWarning records one non-fatal mailbox parsing problem.

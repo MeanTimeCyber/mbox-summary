@@ -23,25 +23,26 @@ func Summarize(messages []mbox.Message, identities []string, cutoff time.Time, t
 
 // Accumulator incrementally aggregates messages without retaining the mailbox.
 type Accumulator struct {
-	owners          map[string]bool
-	cutoff          time.Time
-	top             int
-	messageCount    int
-	weeklyMap       map[string]*model.PeriodStats
-	yearlyMap       map[string]*model.PeriodStats
-	senderCounts    map[string]int
-	senderNames     map[string]string
-	senderLists     map[string]bool
-	recipientCounts map[string]int
-	recipientNames  map[string]string
-	recipientLists  map[string]bool
-	folderStats     map[string]*model.FolderStats
-	threadNodes     map[string]*threadNode
-	threadRefs      map[string]string
-	threadSubjects  map[string]string
-	attachmentTypes map[string]*model.AttachmentTypeStats
-	exportedFiles   int
-	exportedBytes   int64
+	owners            map[string]bool
+	cutoff            time.Time
+	top               int
+	messageCount      int
+	weeklyMap         map[string]*model.PeriodStats
+	yearlyMap         map[string]*model.PeriodStats
+	senderCounts      map[string]int
+	senderNames       map[string]string
+	senderLists       map[string]bool
+	recipientCounts   map[string]int
+	recipientNames    map[string]string
+	recipientLists    map[string]bool
+	folderStats       map[string]*model.FolderStats
+	threadNodes       map[string]*threadNode
+	threadRefs        map[string]string
+	threadSubjects    map[string]string
+	attachmentTypes   map[string]*model.AttachmentTypeStats
+	addressClassifier *mbox.AddressClassifier
+	exportedFiles     int
+	exportedBytes     int64
 }
 
 // threadNode is a union-find node for one in-window conversation root.
@@ -60,22 +61,23 @@ type threadNode struct {
 // NewAccumulator creates a bounded-memory mailbox accumulator.
 func NewAccumulator(identities []string, cutoff time.Time, top int) *Accumulator {
 	return &Accumulator{
-		owners:          normalizedIdentitySet(identities),
-		cutoff:          cutoff.UTC(),
-		top:             top,
-		weeklyMap:       make(map[string]*model.PeriodStats),
-		yearlyMap:       make(map[string]*model.PeriodStats),
-		senderCounts:    make(map[string]int),
-		senderNames:     make(map[string]string),
-		senderLists:     make(map[string]bool),
-		recipientCounts: make(map[string]int),
-		recipientNames:  make(map[string]string),
-		recipientLists:  make(map[string]bool),
-		folderStats:     make(map[string]*model.FolderStats),
-		threadNodes:     make(map[string]*threadNode),
-		threadRefs:      make(map[string]string),
-		threadSubjects:  make(map[string]string),
-		attachmentTypes: make(map[string]*model.AttachmentTypeStats),
+		owners:            normalizedIdentitySet(identities),
+		cutoff:            cutoff.UTC(),
+		top:               top,
+		weeklyMap:         make(map[string]*model.PeriodStats),
+		yearlyMap:         make(map[string]*model.PeriodStats),
+		senderCounts:      make(map[string]int),
+		senderNames:       make(map[string]string),
+		senderLists:       make(map[string]bool),
+		recipientCounts:   make(map[string]int),
+		recipientNames:    make(map[string]string),
+		recipientLists:    make(map[string]bool),
+		folderStats:       make(map[string]*model.FolderStats),
+		threadNodes:       make(map[string]*threadNode),
+		threadRefs:        make(map[string]string),
+		threadSubjects:    make(map[string]string),
+		attachmentTypes:   make(map[string]*model.AttachmentTypeStats),
+		addressClassifier: mbox.NewAddressClassifier(identities, nil, nil, nil),
 	}
 }
 
@@ -394,8 +396,8 @@ func (a *Accumulator) Summary() model.Summary {
 		OwnerIdentities: sortedOwners(a.owners),
 		Weekly:          orderedWeekly(weekStart(a.cutoff).AddDate(0, 0, -103*7), a.cutoff, a.weeklyMap),
 		Yearly:          orderedYearly(a.yearlyMap),
-		TopSenders:      buildRanking(a.senderCounts, a.senderNames, a.senderLists, a.top),
-		TopRecipients:   buildRanking(a.recipientCounts, a.recipientNames, a.recipientLists, a.top),
+		TopSenders:      buildRanking(a.senderCounts, a.senderNames, a.senderLists, a.addressClassifier, a.top),
+		TopRecipients:   buildRanking(a.recipientCounts, a.recipientNames, a.recipientLists, a.addressClassifier, a.top),
 	}
 	folderNames := make([]string, 0, len(a.folderStats))
 	for folderName := range a.folderStats {
@@ -624,7 +626,8 @@ func preferName(current, candidate string) string {
 }
 
 // buildRanking converts address counts into sorted, percentage-ranked entries.
-func buildRanking(counts map[string]int, names map[string]string, lists map[string]bool, top int) []model.RankEntry {
+func buildRanking(counts map[string]int, names map[string]string, lists map[string]bool,
+	classifier *mbox.AddressClassifier, top int) []model.RankEntry {
 	total := 0
 	for _, count := range counts {
 		total += count
@@ -637,11 +640,12 @@ func buildRanking(counts map[string]int, names map[string]string, lists map[stri
 			percentage = float64(count) * 100 / float64(total)
 		}
 		result = append(result, model.RankEntry{
-			Address:     address,
-			Name:        names[address],
-			Count:       count,
-			Percentage:  percentage,
-			MailingList: lists[address],
+			Address:      address,
+			Name:         names[address],
+			Count:        count,
+			Percentage:   percentage,
+			MailingList:  lists[address],
+			AddressClass: string(classifier.Classify(address)),
 		})
 	}
 

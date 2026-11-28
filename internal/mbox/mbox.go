@@ -215,6 +215,106 @@ var ProviderDomains = []string{
 	"hey.com",
 }
 
+// AddressClass identifies how an email address relates to the mailbox owner.
+type AddressClass string
+
+// AddressClass values used for identity, ranking, and SQLite metadata.
+const (
+	AddressPersonal       AddressClass = "Personal"
+	AddressWork           AddressClass = "Work"
+	AddressPublicProvider AddressClass = "PublicProvider"
+	AddressOrganization   AddressClass = "Organization"
+	AddressMailingList    AddressClass = "MailingList"
+	AddressUnknown        AddressClass = "Unknown"
+)
+
+// AddressClassifier applies exact personal/work rules before weak provider heuristics.
+type AddressClassifier struct {
+	PersonalAddresses map[string]bool
+	PersonalDomains   map[string]bool
+	WorkAddresses     map[string]bool
+	WorkDomains       map[string]bool
+	ExcludedDomains   map[string]bool
+	PublicProviders   map[string]bool
+}
+
+// NewAddressClassifier creates a classifier with explicit and provider lists.
+func NewAddressClassifier(personalAddresses, workAddresses, workDomains, excludedDomains []string) *AddressClassifier {
+	classifier := &AddressClassifier{
+		PersonalAddresses: make(map[string]bool),
+		PersonalDomains:   make(map[string]bool),
+		WorkAddresses:     make(map[string]bool),
+		WorkDomains:       make(map[string]bool),
+		ExcludedDomains:   make(map[string]bool),
+		PublicProviders:   make(map[string]bool),
+	}
+	for _, address := range personalAddresses {
+		address = strings.ToLower(strings.TrimSpace(address))
+		if address != "" {
+			classifier.PersonalAddresses[address] = true
+			if at := strings.LastIndex(address, "@"); at >= 0 {
+				classifier.PersonalDomains[strings.ToLower(address[at+1:])] = true
+			}
+		}
+	}
+	for _, address := range workAddresses {
+		address = strings.ToLower(strings.TrimSpace(address))
+		if address != "" {
+			classifier.WorkAddresses[address] = true
+		}
+	}
+	for _, domain := range workDomains {
+		domain = strings.ToLower(strings.Trim(strings.TrimSpace(domain), "."))
+		if domain != "" {
+			classifier.WorkDomains[domain] = true
+		}
+	}
+	for _, domain := range excludedDomains {
+		domain = strings.ToLower(strings.Trim(strings.TrimSpace(domain), "."))
+		if domain != "" {
+			classifier.ExcludedDomains[domain] = true
+		}
+	}
+	for _, domain := range ProviderDomains {
+		classifier.PublicProviders[strings.ToLower(domain)] = true
+	}
+	return classifier
+}
+
+// normalizeDomain returns a lower-case exact domain for classification.
+func normalizeDomain(address string) string {
+	address = strings.ToLower(strings.TrimSpace(address))
+	if at := strings.LastIndex(address, "@"); at >= 0 {
+		return strings.Trim(address[at+1:], ".")
+	}
+	return strings.Trim(address, ".")
+}
+
+// Classify returns Personal, Work, PublicProvider, Organization, or Unknown.
+func (classifier *AddressClassifier) Classify(address string) AddressClass {
+	address = strings.ToLower(strings.TrimSpace(address))
+	if address == "" {
+		return AddressUnknown
+	}
+	if classifier.PersonalAddresses[address] {
+		return AddressPersonal
+	}
+	domain := normalizeDomain(address)
+	if classifier.ExcludedDomains[domain] {
+		return AddressOrganization
+	}
+	if classifier.WorkAddresses[address] || classifier.WorkDomains[domain] {
+		return AddressWork
+	}
+	if classifier.PublicProviders[domain] {
+		return AddressPublicProvider
+	}
+	if domain != "" {
+		return AddressOrganization
+	}
+	return AddressUnknown
+}
+
 // Parse validates and streams an mbox using emersion/go-mbox, then extracts RFC 5322 metadata.
 func Parse(r io.Reader) (ParseResult, error) {
 	return ParseWithOptions(r, ParseOptions{})

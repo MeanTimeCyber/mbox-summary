@@ -218,8 +218,8 @@ function periodTable(rows){
 }
 function rankTable(rows){
  if(!rows.length)return '<p>No data.</p>';
- let html='<table><thead><tr><th>Name/address</th><th>Count</th><th>Share</th><th>Kind</th></tr></thead><tbody>';
- rows.forEach(r=>{let address=r.Name?escapeText(r.Name)+'<br><code>'+escapeText(r.Address)+'</code>':'<code>'+escapeText(r.Address)+'</code>';html+='<tr><td>'+address+'</td><td>'+r.Count+'</td><td>'+r.Percentage.toFixed(1)+'%</td><td>'+ (r.MailingList?' <span class="tag">Mailing list</span>':'Personal')+'</td></tr>'});return html+'</tbody></table>';
+ let html='<table><thead><tr><th>Name/address</th><th>Count</th><th>Share</th><th>Kind</th><th>Address class</th></tr></thead><tbody>';
+ rows.forEach(r=>{let address=r.Name?escapeText(r.Name)+'<br><code>'+escapeText(r.Address)+'</code>':'<code>'+escapeText(r.Address)+'</code>';html+='<tr><td>'+address+'</td><td>'+r.Count+'</td><td>'+r.Percentage.toFixed(1)+'%</td><td>'+ (r.MailingList?' <span class="tag">Mailing list</span>':'Personal')+'</td><td>'+escapeText(r.AddressClass||'Unknown')+'</td></tr>'});return html+'</tbody></table>';
 }
 function sourceTable(rows){
  if(!rows.length)return '<p>No source files.</p>';
