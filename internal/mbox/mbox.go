@@ -315,6 +315,27 @@ func (classifier *AddressClassifier) Classify(address string) AddressClass {
 	return AddressUnknown
 }
 
+// ClassifyDomain classifies a domain using exact owner/work/exclusion and provider rules.
+func (classifier *AddressClassifier) ClassifyDomain(domain string) AddressClass {
+	domain = strings.ToLower(strings.Trim(strings.TrimSpace(domain), "."))
+	if domain == "" {
+		return AddressUnknown
+	}
+	if classifier.PersonalDomains[domain] {
+		return AddressPersonal
+	}
+	if classifier.ExcludedDomains[domain] {
+		return AddressOrganization
+	}
+	if classifier.WorkDomains[domain] {
+		return AddressWork
+	}
+	if classifier.PublicProviders[domain] {
+		return AddressPublicProvider
+	}
+	return AddressOrganization
+}
+
 // Parse validates and streams an mbox using emersion/go-mbox, then extracts RFC 5322 metadata.
 func Parse(r io.Reader) (ParseResult, error) {
 	return ParseWithOptions(r, ParseOptions{})

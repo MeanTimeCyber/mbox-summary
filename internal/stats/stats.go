@@ -23,26 +23,30 @@ func Summarize(messages []mbox.Message, identities []string, cutoff time.Time, t
 
 // Accumulator incrementally aggregates messages without retaining the mailbox.
 type Accumulator struct {
-	owners            map[string]bool
-	cutoff            time.Time
-	top               int
-	messageCount      int
-	weeklyMap         map[string]*model.PeriodStats
-	yearlyMap         map[string]*model.PeriodStats
-	senderCounts      map[string]int
-	senderNames       map[string]string
-	senderLists       map[string]bool
-	recipientCounts   map[string]int
-	recipientNames    map[string]string
-	recipientLists    map[string]bool
-	folderStats       map[string]*model.FolderStats
-	threadNodes       map[string]*threadNode
-	threadRefs        map[string]string
-	threadSubjects    map[string]string
-	attachmentTypes   map[string]*model.AttachmentTypeStats
-	addressClassifier *mbox.AddressClassifier
-	exportedFiles     int
-	exportedBytes     int64
+	owners              map[string]bool
+	cutoff              time.Time
+	top                 int
+	messageCount        int
+	weeklyMap           map[string]*model.PeriodStats
+	yearlyMap           map[string]*model.PeriodStats
+	senderCounts        map[string]int
+	senderNames         map[string]string
+	senderLists         map[string]bool
+	recipientCounts     map[string]int
+	recipientNames      map[string]string
+	recipientLists      map[string]bool
+	folderStats         map[string]*model.FolderStats
+	threadNodes         map[string]*threadNode
+	threadRefs          map[string]string
+	threadSubjects      map[string]string
+	attachmentTypes     map[string]*model.AttachmentTypeStats
+	addressClassifier   *mbox.AddressClassifier
+	exportedFiles       int
+	exportedBytes       int64
+	sentDomains         map[string]int
+	sentDomainLists     map[string]bool
+	receivedDomains     map[string]int
+	receivedDomainLists map[string]bool
 }
 
 // threadNode is a union-find node for one in-window conversation root.
@@ -61,23 +65,27 @@ type threadNode struct {
 // NewAccumulator creates a bounded-memory mailbox accumulator.
 func NewAccumulator(identities []string, cutoff time.Time, top int) *Accumulator {
 	return &Accumulator{
-		owners:            normalizedIdentitySet(identities),
-		cutoff:            cutoff.UTC(),
-		top:               top,
-		weeklyMap:         make(map[string]*model.PeriodStats),
-		yearlyMap:         make(map[string]*model.PeriodStats),
-		senderCounts:      make(map[string]int),
-		senderNames:       make(map[string]string),
-		senderLists:       make(map[string]bool),
-		recipientCounts:   make(map[string]int),
-		recipientNames:    make(map[string]string),
-		recipientLists:    make(map[string]bool),
-		folderStats:       make(map[string]*model.FolderStats),
-		threadNodes:       make(map[string]*threadNode),
-		threadRefs:        make(map[string]string),
-		threadSubjects:    make(map[string]string),
-		attachmentTypes:   make(map[string]*model.AttachmentTypeStats),
-		addressClassifier: mbox.NewAddressClassifier(identities, nil, nil, nil),
+		owners:              normalizedIdentitySet(identities),
+		cutoff:              cutoff.UTC(),
+		top:                 top,
+		weeklyMap:           make(map[string]*model.PeriodStats),
+		yearlyMap:           make(map[string]*model.PeriodStats),
+		senderCounts:        make(map[string]int),
+		senderNames:         make(map[string]string),
+		senderLists:         make(map[string]bool),
+		recipientCounts:     make(map[string]int),
+		recipientNames:      make(map[string]string),
+		recipientLists:      make(map[string]bool),
+		folderStats:         make(map[string]*model.FolderStats),
+		threadNodes:         make(map[string]*threadNode),
+		threadRefs:          make(map[string]string),
+		threadSubjects:      make(map[string]string),
+		attachmentTypes:     make(map[string]*model.AttachmentTypeStats),
+		addressClassifier:   mbox.NewAddressClassifier(identities, nil, nil, nil),
+		sentDomains:         make(map[string]int),
+		sentDomainLists:     make(map[string]bool),
+		receivedDomains:     make(map[string]int),
+		receivedDomainLists: make(map[string]bool),
 	}
 }
 
@@ -93,6 +101,7 @@ func (a *Accumulator) Observe(message mbox.Message) {
 		return
 	}
 	sent := a.owners[message.From.Address] || message.Folder == mbox.FolderSent || message.SentFolder
+	senderDomain := addressDomain(message.From.Address)
 	if sent {
 		for _, attachment := range message.Attachments {
 			fileType := strings.ToLower(strings.TrimPrefix(filepath.Ext(attachment.Name), "."))
@@ -118,22 +127,36 @@ func (a *Accumulator) Observe(message mbox.Message) {
 			received = true
 			break
 		}
-		folderName := string(message.Folder)
-		if folderName == "" {
-			folderName = "Unknown"
+	}
+
+	if sent {
+		// Sender domains are unique per sent message.
+		if senderDomain != "" {
+			a.sentDomains[senderDomain]++
+			a.sentDomainLists[senderDomain] =
+				a.sentDomainLists[senderDomain] || isMailingList(message)
 		}
-		folderEntry := a.folderStats[folderName]
-		if folderEntry == nil {
-			folderEntry = &model.FolderStats{Folder: folderName}
-			a.folderStats[folderName] = folderEntry
-		}
-		folderEntry.Messages++
-		if sent {
-			folderEntry.Sent++
-		}
-		if received {
-			folderEntry.Received++
-		}
+	} else if senderDomain != "" {
+		a.receivedDomains[senderDomain]++
+		a.receivedDomainLists[senderDomain] =
+			a.receivedDomainLists[senderDomain] || isMailingList(message)
+	}
+
+	folderName := string(message.Folder)
+	if folderName == "" {
+		folderName = "Unknown"
+	}
+	folderEntry := a.folderStats[folderName]
+	if folderEntry == nil {
+		folderEntry = &model.FolderStats{Folder: folderName}
+		a.folderStats[folderName] = folderEntry
+	}
+	folderEntry.Messages++
+	if sent {
+		folderEntry.Sent++
+	}
+	if received {
+		folderEntry.Received++
 	}
 
 	weeklyStart := weekStart(a.cutoff).AddDate(0, 0, -103*7)
@@ -408,6 +431,8 @@ func (a *Accumulator) Summary() model.Summary {
 		summary.FolderStats = append(summary.FolderStats, *a.folderStats[folderName])
 	}
 	summary.TopThreads = a.buildTopThreads(20)
+	summary.TopSentDomains = buildDomainRanking(a.sentDomains, a.sentDomainLists, a.addressClassifier, 20)
+	summary.TopReceivedDomains = buildDomainRanking(a.receivedDomains, a.receivedDomainLists, a.addressClassifier, 20)
 	attachmentTypes := make([]model.AttachmentTypeStats, 0, len(a.attachmentTypes))
 	for _, entry := range a.attachmentTypes {
 		attachmentTypes = append(attachmentTypes, *entry)
@@ -509,6 +534,49 @@ func sortedOwners(owners map[string]bool) []string {
 		result = append(result, owner)
 	}
 	sort.Strings(result)
+	return result
+}
+
+// addressDomain extracts a normalized exact domain from an email address.
+func addressDomain(address string) string {
+	address = strings.ToLower(strings.TrimSpace(address))
+	if at := strings.LastIndex(address, "@"); at >= 0 && at+1 < len(address) {
+		return strings.Trim(address[at+1:], ".")
+	}
+	return ""
+}
+
+// buildDomainRanking converts whole-export domain counts into ranked entries.
+func buildDomainRanking(counts map[string]int, lists map[string]bool,
+	classifier *mbox.AddressClassifier, limit int) []model.DomainRankEntry {
+	total := 0
+	for _, count := range counts {
+		total += count
+	}
+	result := make([]model.DomainRankEntry, 0, len(counts))
+	for domain, count := range counts {
+		addressClass := classifier.ClassifyDomain(domain)
+		percentage := 0.0
+		if total > 0 {
+			percentage = float64(count) * 100 / float64(total)
+		}
+		result = append(result, model.DomainRankEntry{
+			Domain:       domain,
+			Count:        count,
+			Percentage:   percentage,
+			AddressClass: string(addressClass),
+			MailingList:  lists[domain],
+		})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Count != result[j].Count {
+			return result[i].Count > result[j].Count
+		}
+		return result[i].Domain < result[j].Domain
+	})
+	if len(result) > limit {
+		result = result[:limit]
+	}
 	return result
 }
 

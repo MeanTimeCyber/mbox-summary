@@ -216,6 +216,33 @@ JOIN email_threads et ON et.thread_id = t.thread_id
 JOIN emails e ON e.email_id = et.email_id;
 ```
 
+List the top sent and received domains:
+
+```sql
+SELECT rank, domain, address_class, count, percentage, mailing_list
+FROM sender_domain_rankings
+ORDER BY rank;
+
+SELECT rank, domain, address_class, count, percentage, mailing_list
+FROM recipient_domain_rankings
+ORDER BY rank;
+```
+
+List sender and recipient domains for individual emails:
+
+```sql
+SELECT e.message_id, esd.domain, esd.address_class
+FROM emails e
+JOIN email_sender_domains esd ON esd.email_id = e.email_id;
+
+SELECT e.message_id,
+       erd.recipient_type,
+       erd.domain,
+       erd.address_class
+FROM emails e
+JOIN email_recipient_domains erd ON erd.email_id = e.email_id;
+```
+
 | `--folder` | Inferred | Folder mapping in `Folder=path` form; repeat for multiple exports |
 
 ## Directory exports

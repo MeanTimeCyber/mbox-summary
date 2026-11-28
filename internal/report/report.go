@@ -13,43 +13,47 @@ import (
 
 // pageData contains fields safely interpolated into the HTML template.
 type pageData struct {
-	Title           string
-	Cutoff          string
-	GeneratedAt     string
-	MessageCount    int
-	OwnerIdentities string
-	WarningCount    int
-	WeeklyJSON      template.JS
-	YearlyJSON      template.JS
-	SendersJSON     template.JS
-	RecipientsJSON  template.JS
-	WarningsJSON    template.JS
-	SourcesJSON     template.JS
-	DedupeJSON      template.JS
-	FolderStatsJSON template.JS
-	ThreadsJSON     template.JS
-	AttachmentsJSON template.JS
+	Title               string
+	Cutoff              string
+	GeneratedAt         string
+	MessageCount        int
+	OwnerIdentities     string
+	WarningCount        int
+	WeeklyJSON          template.JS
+	YearlyJSON          template.JS
+	SendersJSON         template.JS
+	RecipientsJSON      template.JS
+	WarningsJSON        template.JS
+	SourcesJSON         template.JS
+	DedupeJSON          template.JS
+	FolderStatsJSON     template.JS
+	ThreadsJSON         template.JS
+	AttachmentsJSON     template.JS
+	SentDomainsJSON     template.JS
+	ReceivedDomainsJSON template.JS
 }
 
 // WriteFile writes a complete, self-contained HTML report to outputPath.
 func WriteFile(outputPath string, summary model.Summary) error {
 	data := pageData{
-		Title:           "Mailbox Summary",
-		Cutoff:          summary.Cutoff.UTC().Format("2006-01-02"),
-		GeneratedAt:     summary.GeneratedAt.UTC().Format(time.RFC3339),
-		MessageCount:    summary.MessageCount,
-		OwnerIdentities: join(summary.OwnerIdentities),
-		WarningCount:    len(summary.ParseWarnings),
-		WeeklyJSON:      mustJSON(summary.Weekly),
-		YearlyJSON:      mustJSON(summary.Yearly),
-		SendersJSON:     mustJSON(summary.TopSenders),
-		RecipientsJSON:  mustJSON(summary.TopRecipients),
-		WarningsJSON:    mustJSON(summary.ParseWarnings),
-		SourcesJSON:     mustJSON(summary.Sources),
-		DedupeJSON:      mustJSON(summary.Dedupe),
-		FolderStatsJSON: mustJSON(summary.FolderStats),
-		ThreadsJSON:     mustJSON(summary.TopThreads),
-		AttachmentsJSON: mustJSON(summary.Attachments),
+		Title:               "Mailbox Summary",
+		Cutoff:              summary.Cutoff.UTC().Format("2006-01-02"),
+		GeneratedAt:         summary.GeneratedAt.UTC().Format(time.RFC3339),
+		MessageCount:        summary.MessageCount,
+		OwnerIdentities:     join(summary.OwnerIdentities),
+		WarningCount:        len(summary.ParseWarnings),
+		WeeklyJSON:          mustJSON(summary.Weekly),
+		YearlyJSON:          mustJSON(summary.Yearly),
+		SendersJSON:         mustJSON(summary.TopSenders),
+		RecipientsJSON:      mustJSON(summary.TopRecipients),
+		WarningsJSON:        mustJSON(summary.ParseWarnings),
+		SourcesJSON:         mustJSON(summary.Sources),
+		DedupeJSON:          mustJSON(summary.Dedupe),
+		FolderStatsJSON:     mustJSON(summary.FolderStats),
+		ThreadsJSON:         mustJSON(summary.TopThreads),
+		AttachmentsJSON:     mustJSON(summary.Attachments),
+		SentDomainsJSON:     mustJSON(summary.TopSentDomains),
+		ReceivedDomainsJSON: mustJSON(summary.TopReceivedDomains),
 	}
 
 	directory := filepath.Dir(outputPath)
@@ -135,6 +139,8 @@ func htmlTemplate() *template.Template {
 <li><a href="#weekly">Weekly volume</a></li>
 <li><a href="#threads">Top 20 conversation threads</a></li>
 <li><a href="#attachments">Sent attachments</a></li>
+<li><a href="#sent-domains">Top sent domains</a></li>
+<li><a href="#received-domains">Top received domains</a></li>
 <li><a href="#sources">Source folders and files</a></li>
 <li><a href="#senders">Top senders</a></li>
 <li><a href="#recipients">Top recipients</a></li>
@@ -154,6 +160,8 @@ func htmlTemplate() *template.Template {
 <details id="weekly" class="report-section" open><summary>Weekly volume</summary><div class="section-body"><div id="weeklyChart" class="chart" role="img" aria-label="Weekly sent and received email volume"></div><div id="weeklyTable"></div></div></details>
 <details id="threads" class="report-section" open><summary>Top 20 conversation threads</summary><div class="section-body"><div id="threadTable"></div></div></details>
 <details id="attachments" class="report-section" open><summary>Sent attachments</summary><div class="section-body"><div id="attachmentTable"></div></div></details>
+<details id="sent-domains" class="report-section" open><summary>Top sent email domains</summary><div class="section-body"><p>Domains of sender addresses in sent mail across the whole export.</p><div id="sentDomainTable"></div></div></details>
+<details id="received-domains" class="report-section" open><summary>Top received email domains</summary><div class="section-body"><p>Domains of sender addresses in received mail across the whole export.</p><div id="receivedDomainTable"></div></div></details>
 <details id="sources" class="report-section" open><summary>Source folders and files</summary><div class="section-body"><div id="sourceTable"></div><div id="folderTable"></div><div id="dedupeStats"></div></div></details>
 <details id="senders" class="report-section" open><summary>Top senders</summary><div class="section-body"><p>External addresses that most frequently sent messages to the mailbox owner. The owner’s own identity is excluded.</p><div id="senderTable"></div></div></details>
 <details id="recipients" class="report-section" open><summary>Top recipients</summary><div class="section-body"><p>External addresses that most frequently received messages sent by the mailbox owner. The owner’s own identity is excluded; mailing-list recipients are identified separately.</p><div id="recipientTable"></div></div></details>
@@ -170,6 +178,8 @@ const dedupe={{.DedupeJSON}};
 const folderStats={{.FolderStatsJSON}};
 const threads={{.ThreadsJSON}};
 const attachments={{.AttachmentsJSON}};
+const sentDomains={{.SentDomainsJSON}};
+const receivedDomains={{.ReceivedDomainsJSON}};
 // drawChart renders a dependency-free SVG chart for all browsers and print output.
 function drawChart(container, rows, labelKey) {
  if(!rows.length){container.textContent='No data.';return}
@@ -221,6 +231,12 @@ function rankTable(rows){
  let html='<table><thead><tr><th>Name/address</th><th>Count</th><th>Share</th><th>Kind</th><th>Address class</th></tr></thead><tbody>';
  rows.forEach(r=>{let address=r.Name?escapeText(r.Name)+'<br><code>'+escapeText(r.Address)+'</code>':'<code>'+escapeText(r.Address)+'</code>';html+='<tr><td>'+address+'</td><td>'+r.Count+'</td><td>'+r.Percentage.toFixed(1)+'%</td><td>'+ (r.MailingList?' <span class="tag">Mailing list</span>':'Personal')+'</td><td>'+escapeText(r.AddressClass||'Unknown')+'</td></tr>'});return html+'</tbody></table>';
 }
+function domainTable(rows){
+ if(!rows.length)return '<p>No domain data.</p>';
+ let html='<div class="table-wrap"><table><thead><tr><th>Rank</th><th>Domain</th><th>Messages</th><th>Share</th><th>Address class</th><th>Mailing list</th></tr></thead><tbody>';
+ rows.forEach((r,index)=>html+='<tr><td>'+ (index+1)+'</td><td><code>'+escapeText(r.Domain)+'</code></td><td>'+r.Count+'</td><td>'+r.Percentage.toFixed(1)+'%</td><td>'+escapeText(r.AddressClass||'Unknown')+'</td><td>'+ (r.MailingList?'Yes':'No')+'</td></tr>');
+ return html+'</tbody></table></div>';
+}
 function sourceTable(rows){
  if(!rows.length)return '<p>No source files.</p>';
  let html='<table><thead><tr><th>Folder</th><th>File</th><th>Messages</th><th>Duplicates</th><th>Warnings</th></tr></thead><tbody>';
@@ -267,6 +283,8 @@ document.getElementById('folderTable').innerHTML=folderTable(folderStats);
 document.getElementById('dedupeStats').innerHTML='<p><strong>Unique messages:</strong> '+dedupe.UniqueMessages+' · <strong>Duplicate records:</strong> '+dedupe.DuplicateRecords+' · <strong>Message-ID keys:</strong> '+dedupe.MessageIDKeys+' · <strong>Fallback keys:</strong> '+dedupe.FallbackKeys+'</p>';
 document.getElementById('threadTable').innerHTML=threadTable(threads);
 document.getElementById('attachmentTable').innerHTML=attachmentTable(attachments);
+document.getElementById('sentDomainTable').innerHTML=domainTable(sentDomains);
+document.getElementById('receivedDomainTable').innerHTML=domainTable(receivedDomains);
 document.getElementById('warnings').innerHTML=warnings.length?'<table><thead><tr><th>Record</th><th>Warning</th></tr></thead><tbody>'+warnings.map(w=>' <tr><td>'+w.MessageIndex+'</td><td class="warning">'+escapeText(w.Text)+'</td></tr>').join('')+'</tbody></table>':'<p>No parse warnings.</p>';
 drawChart(document.getElementById('weeklyChart'),weekly,'Period');
 drawChart(document.getElementById('yearlyChart'),yearly,'Period');

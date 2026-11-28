@@ -254,6 +254,39 @@ CREATE TABLE IF NOT EXISTS recipient_rankings (
  mailing_list INTEGER NOT NULL,
  PRIMARY KEY(run_id, rank)
 );
+CREATE TABLE IF NOT EXISTS sender_domain_rankings (
+ run_id TEXT NOT NULL REFERENCES runs(run_id),
+ rank INTEGER NOT NULL,
+ domain TEXT NOT NULL,
+ address_class TEXT,
+ count INTEGER NOT NULL,
+ percentage REAL NOT NULL,
+ mailing_list INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(run_id, rank)
+);
+CREATE TABLE IF NOT EXISTS recipient_domain_rankings (
+ run_id TEXT NOT NULL REFERENCES runs(run_id),
+ rank INTEGER NOT NULL,
+ domain TEXT NOT NULL,
+ address_class TEXT,
+ count INTEGER NOT NULL,
+ percentage REAL NOT NULL,
+ mailing_list INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(run_id, rank)
+);
+CREATE TABLE IF NOT EXISTS email_sender_domains (
+ email_id TEXT NOT NULL REFERENCES emails(email_id),
+ domain TEXT NOT NULL,
+ address_class TEXT,
+ PRIMARY KEY(email_id, domain)
+);
+CREATE TABLE IF NOT EXISTS email_recipient_domains (
+ email_id TEXT NOT NULL REFERENCES emails(email_id),
+ domain TEXT NOT NULL,
+ recipient_type TEXT NOT NULL,
+ address_class TEXT,
+ PRIMARY KEY(email_id, domain, recipient_type)
+);
 CREATE TABLE IF NOT EXISTS folder_stats (
  run_id TEXT NOT NULL REFERENCES runs(run_id),
  folder TEXT NOT NULL,
@@ -706,6 +739,43 @@ func (store *Store) UpsertEmail(source mbox.SourceFile, message mbox.Message,
 		emailKey, threadKey, store.runID); err != nil {
 		return err
 	}
+	senderDomain := addressDomainFromAddress(message.From.Address)
+	if senderDomain != "" {
+		addressClass := classifier.Classify(message.From.Address)
+		if _, err := store.tx.Exec(`
+INSERT INTO email_sender_domains(email_id,domain,address_class)
+VALUES(?,?,?)
+ON CONFLICT(email_id,domain) DO UPDATE SET address_class=excluded.address_class`,
+			emailKey, senderDomain, string(addressClass)); err != nil {
+			return err
+		}
+	}
+	for _, recipient := range recipients {
+		domain := addressDomainFromAddress(recipient.Address)
+		if domain == "" {
+			continue
+		}
+		addressClass := classifier.Classify(recipient.Address)
+		recipientTypes := make([]string, 0, 3)
+		if containsAddress(message.Cc, recipient.Address) {
+			recipientTypes = append(recipientTypes, "cc")
+		}
+		if containsAddress(message.Bcc, recipient.Address) {
+			recipientTypes = append(recipientTypes, "bcc")
+		}
+		if len(recipientTypes) == 0 || containsAddress(message.To, recipient.Address) {
+			recipientTypes = append(recipientTypes, "to")
+		}
+		for _, recipientType := range recipientTypes {
+			if _, err := store.tx.Exec(`
+INSERT INTO email_recipient_domains(email_id,domain,recipient_type,address_class)
+VALUES(?,?,?,?)
+ON CONFLICT(email_id,domain,recipient_type) DO UPDATE SET address_class=excluded.address_class`,
+				emailKey, domain, recipientType, string(addressClass)); err != nil {
+				return err
+			}
+		}
+	}
 	for _, attachment := range exported {
 		attachmentSHA := attachment.PayloadSHA
 		if attachmentSHA == "" {
@@ -767,6 +837,15 @@ func containsAddress(addresses []mbox.Address, address string) bool {
 	return false
 }
 
+// addressDomainFromAddress extracts a normalized exact domain.
+func addressDomainFromAddress(address string) string {
+	address = strings.ToLower(strings.TrimSpace(address))
+	if at := strings.LastIndex(address, "@"); at >= 0 && at+1 < len(address) {
+		return strings.Trim(address[at+1:], ".")
+	}
+	return ""
+}
+
 // StoreSummary replaces run-specific aggregate and ranking tables.
 func (store *Store) StoreSummary(summary model.Summary) error {
 	if err := store.beginBatch(); err != nil {
@@ -774,7 +853,8 @@ func (store *Store) StoreSummary(summary model.Summary) error {
 	}
 	deleteTables := []string{
 		"period_weekly", "period_yearly", "sender_rankings",
-		"recipient_rankings", "folder_stats", "attachment_type_rankings",
+		"recipient_rankings", "sender_domain_rankings",
+		"recipient_domain_rankings", "folder_stats", "attachment_type_rankings",
 	}
 	for _, table := range deleteTables {
 		if _, err := store.tx.Exec("DELETE FROM "+table+" WHERE run_id=?", store.runID); err != nil {
@@ -808,6 +888,24 @@ VALUES(?,?,?,?,?,?)`,
 INSERT INTO recipient_rankings(run_id,rank,address,display_name,count,mailing_list)
 VALUES(?,?,?,?,?,?)`,
 			store.runID, rank+1, entry.Address, entry.Name, entry.Count, boolInt(entry.MailingList)); err != nil {
+			return err
+		}
+	}
+	for rank, entry := range summary.TopSentDomains {
+		if _, err := store.tx.Exec(`
+INSERT INTO sender_domain_rankings(run_id,rank,domain,address_class,count,percentage,mailing_list)
+VALUES(?,?,?,?,?,?,?)`,
+			store.runID, rank+1, entry.Domain, entry.AddressClass,
+			entry.Count, entry.Percentage, boolInt(entry.MailingList)); err != nil {
+			return err
+		}
+	}
+	for rank, entry := range summary.TopReceivedDomains {
+		if _, err := store.tx.Exec(`
+INSERT INTO recipient_domain_rankings(run_id,rank,domain,address_class,count,percentage,mailing_list)
+VALUES(?,?,?,?,?,?,?)`,
+			store.runID, rank+1, entry.Domain, entry.AddressClass,
+			entry.Count, entry.Percentage, boolInt(entry.MailingList)); err != nil {
 			return err
 		}
 	}

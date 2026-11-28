@@ -126,6 +126,30 @@ func TestAddressClassifierDoesNotInferAmazonAsPersonal(t *testing.T) {
 	}
 }
 
+// TestAddressClassifierClassifiesDomainsConsistently verifies domain ranking uses the same rules as addresses.
+func TestAddressClassifierClassifiesDomainsConsistently(t *testing.T) {
+	classifier := mbox.NewAddressClassifier(
+		[]string{"owner@gmail.com"},
+		nil,
+		[]string{"work.example"},
+		[]string{"amazon.co.uk"},
+	)
+	tests := []struct {
+		domain string
+		want   mbox.AddressClass
+	}{
+		{"gmail.com", mbox.AddressPersonal},
+		{"work.example", mbox.AddressWork},
+		{"amazon.co.uk", mbox.AddressOrganization},
+		{"outlook.com", mbox.AddressPublicProvider},
+	}
+	for _, test := range tests {
+		if got := classifier.ClassifyDomain(test.domain); got != test.want {
+			t.Errorf("ClassifyDomain(%q) = %q, want %q", test.domain, got, test.want)
+		}
+	}
+}
+
 // TestParseWithOptionsCancel verifies context cancellation stops streaming parsing.
 func TestParseWithOptionsCancel(t *testing.T) {
 	input := "From sender@example.net Mon Nov 24 10:00:00 2025\n" +

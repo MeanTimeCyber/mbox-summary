@@ -20,6 +20,15 @@ type RankEntry struct {
 	AddressClass string
 }
 
+// DomainRankEntry describes one sender or recipient domain.
+type DomainRankEntry struct {
+	Domain       string
+	Count        int
+	Percentage   float64
+	AddressClass string
+	MailingList  bool
+}
+
 // ParseWarning records one non-fatal mailbox parsing problem.
 type ParseWarning struct {
 	MessageIndex int
@@ -94,19 +103,21 @@ type ConversationThread struct {
 
 // Summary is the complete HTML report data model.
 type Summary struct {
-	GeneratedAt     time.Time
-	Cutoff          time.Time
-	Weekly          []PeriodStats
-	Yearly          []PeriodStats
-	TopSenders      []RankEntry
-	TopRecipients   []RankEntry
-	MessageCount    int
-	ParseWarnings   []ParseWarning
-	Inference       IdentityInference
-	OwnerIdentities []string
-	Sources         []SourceCoverage
-	Dedupe          DedupeStats
-	FolderStats     []FolderStats
-	TopThreads      []ConversationThread
-	Attachments     AttachmentStats
+	GeneratedAt        time.Time
+	Cutoff             time.Time
+	Weekly             []PeriodStats
+	Yearly             []PeriodStats
+	TopSenders         []RankEntry
+	TopRecipients      []RankEntry
+	MessageCount       int
+	ParseWarnings      []ParseWarning
+	Inference          IdentityInference
+	OwnerIdentities    []string
+	Sources            []SourceCoverage
+	Dedupe             DedupeStats
+	FolderStats        []FolderStats
+	TopThreads         []ConversationThread
+	Attachments        AttachmentStats
+	TopSentDomains     []DomainRankEntry
+	TopReceivedDomains []DomainRankEntry
 }

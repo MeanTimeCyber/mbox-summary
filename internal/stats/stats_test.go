@@ -205,6 +205,31 @@ func TestSummarizeBuildsTopConversationThreads(t *testing.T) {
 	}
 }
 
+// TestSummarizeWholeExportDomains verifies sent and received sender domains across all dated mail.
+func TestSummarizeWholeExportDomains(t *testing.T) {
+	cutoff := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	messages := []mbox.Message{
+		{
+			Date: cutoff,
+			From: mbox.Address{Address: "owner@gmail.com"},
+			To:   []mbox.Address{{Address: "friend@company.example"}},
+		},
+		{
+			Date: time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC),
+			From: mbox.Address{Address: "sender@amazon.co.uk"},
+			To:   []mbox.Address{{Address: "owner@gmail.com"}},
+		},
+	}
+
+	summary := stats.Summarize(messages, []string{"owner@gmail.com"}, cutoff, 20)
+	if len(summary.TopSentDomains) != 1 || summary.TopSentDomains[0].Domain != "gmail.com" {
+		t.Errorf("sent domains = %#v, want gmail.com", summary.TopSentDomains)
+	}
+	if len(summary.TopReceivedDomains) != 1 || summary.TopReceivedDomains[0].Domain != "amazon.co.uk" {
+		t.Errorf("received domains = %#v, want amazon.co.uk", summary.TopReceivedDomains)
+	}
+}
+
 // TestSummarizeSentAttachmentTypes verifies only sent mail contributes to attachment totals.
 func TestSummarizeSentAttachmentTypes(t *testing.T) {
 	cutoff := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
