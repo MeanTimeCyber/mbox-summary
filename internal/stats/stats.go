@@ -178,15 +178,6 @@ func (a *Accumulator) Observe(message mbox.Message) {
 		if received {
 			entry.Received++
 		}
-	} else {
-		period := date.Format("2006")
-		entry := periodEntry(a.yearlyMap, period)
-		if sent {
-			entry.Sent++
-		}
-		if received {
-			entry.Received++
-		}
 	}
 
 	// Build in-window conversation threads only. Thread records remain

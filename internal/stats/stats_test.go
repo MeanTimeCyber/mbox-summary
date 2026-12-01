@@ -87,6 +87,30 @@ func TestSummarizeIncludesRecentCalendarYears(t *testing.T) {
 	}
 }
 
+// TestSummarizeCountsHistoricalYearOnce verifies old mail does not double-count in annual totals.
+func TestSummarizeCountsHistoricalYearOnce(t *testing.T) {
+	cutoff := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	messages := []mbox.Message{
+		{
+			Date: time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC),
+			From: mbox.Address{Address: "me@example.com"},
+			To:   []mbox.Address{{Address: "friend@example.net"}},
+		},
+	}
+
+	summary := stats.Summarize(messages, []string{"me@example.com"}, cutoff, 50)
+	if len(summary.Yearly) != 1 {
+		t.Fatalf("yearly bucket count = %d, want 1", len(summary.Yearly))
+	}
+	if summary.Yearly[0].Period != "2020" {
+		t.Errorf("yearly period = %q, want 2020", summary.Yearly[0].Period)
+	}
+	if summary.Yearly[0].Sent != 1 || summary.Yearly[0].Received != 0 {
+		t.Errorf("2020 totals = sent %d, received %d; want 1/0",
+			summary.Yearly[0].Sent, summary.Yearly[0].Received)
+	}
+}
+
 // TestSummarizeDeduplicatesRecipientAddresses verifies that one message contributes once per address.
 func TestSummarizeDeduplicatesRecipientAddresses(t *testing.T) {
 	cutoff := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)

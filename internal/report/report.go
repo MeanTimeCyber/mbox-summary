@@ -183,7 +183,18 @@ const receivedDomains={{.ReceivedDomainsJSON}};
 // drawChart renders a dependency-free SVG chart for all browsers and print output.
 function drawChart(container, rows, labelKey) {
  if(!rows.length){container.textContent='No data.';return}
- const max=Math.max(1,...rows.map(r=>Math.max(r.Sent,r.Received)));
+ const rawMax=Math.max(0,...rows.map(r=>Math.max(r.Sent,r.Received)));
+ let max=rawMax;
+ if(rawMax>5){
+  const magnitude=Math.pow(10,Math.floor(Math.log10(rawMax)));
+  const normalized=rawMax/magnitude;
+  const multiplier=normalized<=1?1:normalized<=2?2:normalized<=5?5:10;
+  max=multiplier*magnitude;
+ }else if(rawMax>0){
+  max=Math.ceil(rawMax);
+ }else{
+  max=1;
+ }
  const width=960,height=300,left=48,right=12,top=18,bottom=36;
  const plotWidth=width-left-right,plotHeight=height-top-bottom;
  const x=index=>left+(rows.length===1?plotWidth/2:index*plotWidth/(rows.length-1));
@@ -194,7 +205,8 @@ function drawChart(container, rows, labelKey) {
  svg+='<g stroke="#e4e7ec" stroke-width="1">';
  for(let step=0;step<=4;step++){
   const yGrid=top+plotHeight*step/4;
-  const gridValue=Math.round(max*(4-step)/4);
+  const value=max*(4-step)/4;
+  const gridValue=max<=5?String(Math.round(value)): (Number.isInteger(value)?String(value):value.toFixed(1));
   svg+='<line x1="'+left+'" y1="'+yGrid+'" x2="'+(width-right)+'" y2="'+yGrid+'"/>';
   svg+='<text x="'+(left-8)+'" y="'+(yGrid+4)+'" text-anchor="end">'+gridValue+'</text>';
  }
